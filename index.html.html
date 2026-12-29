@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563eb">
+    <title>مُدخل Excel الصوتي الذكي</title>
+    <!-- خط Cairo للغة العربية -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS (xlsx) لقراءة وتصدير ملفات Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* تأثير النبض لزر الميكروفون أثناء الاستماع */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 18px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .mic-active {
+            animation: pulse-ring 1.5s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            background-color: #ef4444 !important;
+            border-color: #fca5a5 !important;
+        }
+        /* تنسيق شريط التمرير */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        /* الخلية النشطة */
+        .active-cell {
+            background-color: #eff6ff !important;
+            outline: 2.5px solid #2563eb !important;
+            outline-offset: -2px;
+            position: relative;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- الشريط العلوي -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <!-- الشعار والعنوان -->
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-md">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">مُدخل Excel الصوتي</h1>
+                        <div class="flex items-center gap-2 text-xs text-slate-500">
+                            <span id="save-status" class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                محفوظ محلياً
+                            </span>
+                            <span>•</span>
+                            <span id="file-name-badge" class="truncate max-w-[150px] sm:max-w-[220px]">لم يتم تحميل ملف</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- أزرار التحكم بالملفات -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="cursor-pointer inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                        </svg>
+                        تحميل ملف Excel
+                        <input type="file" id="excel-input" accept=".xlsx,.xls,.csv" class="hidden">
+                    </label>
+
+                    <button id="btn-sample" class="inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold px-3.5 py-2 rounded-xl transition-all active:scale-95">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        نموذج تجريبي
+                    </button>
+
+                    <button id="btn-export" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        تصدير إلى Excel
+                    </button>
+
+                    <button id="btn-clear-storage" title="مسح البيانات المحفوظة" class="inline-flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 p-2 rounded-xl transition-all active:scale-95">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- تنبيه خاص بحالة Web Speech API أو الأخطاء -->
+    <div id="alert-banner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full">
+        <div id="alert-content" class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-medium border">
+            <span id="alert-text"></span>
+            <button onclick="document.getElementById('alert-banner').classList.add('hidden')" class="opacity-70 hover:opacity-100 font-bold text-lg leading-none">&times;</button>
+        </div>
+    </div>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- لوحة التحكم الصوتية (الجانب الأيمن على الشاشات الكبيرة) -->
+        <aside class="lg:col-span-4 flex flex-col gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sticky top-24">
+
+                <!-- الخلية النشطة الحالية -->
+                <div class="mb-5 p-3.5 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-blue-600 mb-0.5">الخلية النشطة الحالية</p>
+                        <p id="active-cell-label" class="text-base font-bold text-slate-900">— اختر خلية من الجدول —</p>
+                    </div>
+                    <span id="active-cell-coords" class="text-xs font-mono bg-white text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200 font-bold">-</span>
+                </div>
+
+                <!-- زر الميكروفون الكبير وحالته -->
+                <div class="flex flex-col items-center justify-center py-4 mb-4">
+                    <button id="btn-mic" type="button" aria-pressed="false"
+                        class="w-24 h-24 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white shadow-lg border-4 border-blue-100 flex items-center justify-center transition-all active:scale-95 focus:outline-none touch-manipulation">
+                        <svg id="mic-icon" xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                        </svg>
+                    </button>
+                    <p id="mic-status" class="mt-3 text-sm font-bold text-slate-600 text-center">اضغط للبدء — سيبقى الاستماع مفتوحاً حتى تضغطه مجدداً</p>
+                    <p id="mic-substatus" class="text-[11px] text-slate-400 mt-0.5 text-center">اللغة: العربية (مصر) ar-EG • الصوت يحتاج HTTPS + Chrome/Edge</p>
+                </div>
+
+                <!-- مربع النص المتعرف عليه / الاختبار اليدوي -->
+                <div class="mb-4">
+                    <label for="spoken-input" class="block text-xs font-bold text-slate-600 mb-1.5">
+                        النص المُتعرف عليه (يمكنك الكتابة هنا لاختبار المحلل محلياً):
+                    </label>
+                    <input type="text" id="spoken-input" dir="auto"
+                        placeholder="مثال: خمسة وعشرون، تلاتمية وخمسة ونص، سالب سبعة..."
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-sm font-medium transition-all">
+                </div>
+
+                <!-- معاينة الرقم المحوّل -->
+                <div class="mb-5 p-4 rounded-xl bg-slate-900 text-white text-center shadow-inner">
+                    <p class="text-xs text-slate-400 font-medium mb-1">الرقم المقترح للإدخال</p>
+                    <div id="parsed-number" class="text-4xl font-extrabold font-mono tracking-wider text-emerald-400 min-h-[44px] flex items-center justify-center">
+                        —
+                    </div>
+                    <p id="parse-feedback" class="text-[11px] text-slate-400 mt-1 h-4"></p>
+                </div>
+
+                <!-- أزرار التأكيد / الإلغاء / التراجع -->
+                <div class="grid grid-cols-2 gap-2.5 mb-4">
+                    <button id="btn-confirm" class="col-span-2 inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all active:scale-95">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                        تأكيد وإدخال
+                    </button>
+                    <button id="btn-cancel" class="inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 px-3 rounded-xl transition-all active:scale-95 text-sm">
+                        إلغاء
+                    </button>
+                    <button id="btn-undo" disabled class="inline-flex items-center justify-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-semibold py-2.5 px-3 rounded-xl transition-all active:scale-95 text-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                        </svg>
+                        تراجع
+                    </button>
+                </div>
+
+                <!-- خيارات الإدخال -->
+                <div class="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <label for="auto-advance" class="text-xs font-bold text-slate-700 cursor-pointer select-none">
+                            انتقال تلقائي للصف التالي
+                        </label>
+                        <input type="checkbox" id="auto-advance" checked class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 cursor-pointer">
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <label for="auto-confirm" class="text-xs font-bold text-slate-700 cursor-pointer select-none">
+                            تأكيد تلقائي أثناء الاستماع
+                        </label>
+                        <input type="checkbox" id="auto-confirm" checked class="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 cursor-pointer">
+                    </div>
+                    <p class="text-[10px] text-slate-400 leading-relaxed">مع تفعيل الخيارين: انطق الأرقام واحداً تلو الآخر وسيُدخل كل رقم في صفه تلقائياً 🎙️</p>
+                </div>
+
+                <!-- إرشادات الاستخدام للهاتف -->
+                <div class="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px] text-slate-600 space-y-1.5">
+                    <p class="font-bold text-slate-700">طريقة الاستخدام:</p>
+                    <p>1. اضغط على الخلية الرقمية المطلوبة في الجدول.</p>
+                    <p>2. اضغط زر الميكروفون مرة واحدة — سيبقى الاستماع مفتوحاً حتى تضغطه مجدداً.</p>
+                    <p>3. انطق الرقم؛ مع «التأكيد التلقائي» سيُدخل وينتقل للصف التالي فوراً — استمر في نطق بقية الأرقام بدون لمس الهاتف.</p>
+                    <p>4. إذا أخطأ التعرف: أوقف الاستماع، عدّل الرقم يدوياً، ثم اضغط تأكيد (أو استخدم زر التراجع).</p>
+                    <p class="text-rose-600 font-semibold">مهم للهاتف: الميكروفون يعمل فقط عند فتح الصفحة عبر رابط HTTPS في Chrome/Edge. فتح الملف من التخزين الداخلي أو داخل معاينة تطبيق (واتساب وغيره) يمنع الميكروفون نهائياً — بينما الكتابة اليدوية وتحويل الأرقام يعملان دائماً بدون إنترنت.</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- منطقة الجدول -->
+        <section class="lg:col-span-8 flex flex-col">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex-1 flex flex-col">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+                    <h2 class="font-bold text-slate-800 text-sm sm:text-base">جدول البيانات</h2>
+                    <div class="flex items-center gap-2 text-xs text-slate-500">
+                        <span id="table-stats">0 صفوف • 0 أعمدة</span>
+                    </div>
+                </div>
+
+                <!-- حاوية الجدول القابلة للتمرير -->
+                <div class="overflow-x-auto flex-1">
+                    <table id="data-table" class="w-full text-sm text-right border-collapse">
+                        <thead id="table-head" class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                            <!-- تُملأ ديناميكياً -->
+                        </thead>
+                        <tbody id="table-body" class="divide-y divide-slate-200">
+                            <!-- تُملأ ديناميكياً -->
+                        </tbody>
+                    </table>
+
+                    <!-- حالة الفراغ -->
+                    <div id="empty-state" class="py-20 px-6 text-center hidden">
+                        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                            </svg>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-700 mb-1">لا توجد بيانات بعد</h3>
+                        <p class="text-sm text-slate-500 mb-4">قم بتحميل ملف Excel من جهازك أو جرّب النموذج التجريبي الجاهز</p>
+                        <button onclick="loadSampleData()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition-all">
+                            تحميل نموذج تجريبي الآن
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- إشعار منبثق (Toast) -->
+    <div id="toast" class="fixed bottom-5 left-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-xl flex items-center gap-2">
+            <span id="toast-icon">✅</span>
+            <span id="toast-msg"></span>
+        </div>
+    </div>
+
+    <script>
+        /* =====================================================================
+           مُدخل Excel الصوتي — النسخة 2
+           أبرز الإصلاحات عن النسخة الأولى:
+           1) كشف السياق غير الآمن (بدون HTTPS) عند الإقلاع مع رسالة توضيحية —
+              هذا هو سبب تعطّل الميكروفون على الهاتف عند فتح الملف من التخزين.
+           2) إصلاح كسور الأرقام: كان \b لا يعمل مع الحروف العربية في JavaScript
+              فكانت (نص/ربع/تلت/أرباع) لا تُحسب نهائياً. الآن تعمل.
+           3) دعم "نص مليون / ربع الف" كضرب (500000 / 250) وليس جمعاً.
+           4) إضافة كلمات ناقصة للقاموس (تلتاشر = 13، مليار...).
+           5) استماع مستمر (continuous) مع إعادة تشغيل تلقائية عند التوقف المفاجئ،
+              وخيار «تأكيد تلقائي» للإدخال المتسلسل بدون لمس الهاتف.
+           6) معالجة أوضح لأخطاء الميكروفون (الصلاحية/الشبكة/عدم وجود ميكروفون).
+           7) إزالة المعالج المكرر onresult، وإصلاح تداخل الإشعارات، وحفظ الخيارات.
+        ===================================================================== */
+
+        /* =====================================================================
+           1. الحالة العامة للتطبيق (Application State)
+        ===================================================================== */
+        const STORAGE_KEY = 'excel_voice_arabic_data_v1';
+        let state = {
+            fileName: 'نموذج_تجريبي.xlsx',
+            headers: [],       // ['الاسم', 'القيمة 1', 'القيمة 2', 'القيمة 3']
+            rows: [],          // [['أحمد', '', '', ''], ...]
+            activeRow: 0,
+            activeCol: 1,      // نبدأ بالعمود الرقمي الأول (index 1)
+            autoAdvance: true,
+            autoConfirm: true
+        };
+        let undoStack = [];
+        let micActive = false;      // المستخدم يريد الاستماع (لم يضغط إيقافاً بعد)
+        let restartCount = 0;       // عدد محاولات إعادة التشغيل التلقائي المتتالية
+        let restartTimer = null;
+        let recognition = null;
+        let toastTimer = null;
+
+        /* =====================================================================
+           2. محرك تحليل الأرقام العربي (فصحى وعامية مصرية) والإنجليزي المحلي 100%
+        ===================================================================== */
+        function normalizeDigitsAndArabic(text) {
+            if (!text) return '';
+            // تحويل الأرقام الهندية/العربية (٠١٢٣٤٥٦٧٨٩) إلى (0123456789)
+            const easternDigits = '٠١٢٣٤٥٦٧٨٩';
+            let res = text.replace(/[٠-٩]/g, d => easternDigits.indexOf(d));
+            // توحيد الهمزات والتاء المربوطة والفاصلة العربية
+            res = res.replace(/[أإآ]/g, 'ا')
+                     .replace(/ة/g, 'ه')
+                     .replace(/ى/g, 'ي')
+                     .replace(/،/g, ',')
+                     .replace(/٫/g, '.');
+            return res.trim().toLowerCase();
+        }
+
+        function parseEnglishWords(text) {
+            const ones = {
+                zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5,
+                six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+                eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
+                fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19
+            };
+            const tens = {
+                twenty: 20, thirty: 30, forty: 40, fifty: 50,
+                sixty: 60, seventy: 70, eighty: 80, ninety: 90
+            };
+            const scales = { hundred: 100, thousand: 1000, million: 1000000 };
+
+            let cleaned = text.replace(/-/g, ' ').replace(/\band\b/g, ' ').trim();
+            let negative = false;
+            if (cleaned.startsWith('minus ') || cleaned.startsWith('negative ')) {
+                negative = true;
+                cleaned = cleaned.replace(/^(minus|negative)\s+/, '');
+            }
+
+            // معالجة الجزء العشري مع "point"
+            const parts = cleaned.split(/\bpoint\b/);
+            const intTokens = parts[0].trim().split(/\s+/).filter(Boolean);
+            if (!intTokens.length) return null;
+
+            let total = 0, current = 0, matchedAny = false;
+            for (const w of intTokens) {
+                if (ones[w] !== undefined) { current += ones[w]; matchedAny = true; }
+                else if (tens[w] !== undefined) { current += tens[w]; matchedAny = true; }
+                else if (w === 'hundred') { current = (current || 1) * 100; matchedAny = true; }
+                else if (scales[w]) { total += (current || 1) * scales[w]; current = 0; matchedAny = true; }
+                else if (/^\d+(\.\d+)?$/.test(w)) { current += parseFloat(w); matchedAny = true; }
+                else { return null; }
+            }
+            if (!matchedAny) return null;
+            let result = total + current;
+
+            if (parts.length > 1) {
+                const decTokens = parts[1].trim().split(/\s+/).filter(Boolean);
+                let decStr = '';
+                for (const w of decTokens) {
+                    if (ones[w] !== undefined && ones[w] < 10) decStr += ones[w];
+                    else if (/^\d+$/.test(w)) decStr += w;
+                }
+                if (decStr) result = parseFloat(result + '.' + decStr);
+            }
+            return negative ? -result : result;
+        }
+
+        function parseSpokenNumber(rawText) {
+            if (!rawText || !rawText.trim()) return null;
+            let text = normalizeDigitsAndArabic(rawText);
+
+            // 1. إذا كان الإدخال رقماً مباشراً (مع دعم السالب والفاصلة)
+            const directMatch = text.match(/^-?\d+([.,]\d+)?$/);
+            if (directMatch) {
+                return parseFloat(text.replace(',', '.'));
+            }
+
+            // 2. تجربة المحلل الإنجليزي إذا كان النص يحتوي على حروف لاتينية
+            if (/[a-z]/.test(text)) {
+                const enVal = parseEnglishWords(text);
+                if (enVal !== null && !isNaN(enVal)) return enVal;
+            }
+
+            // 3. معالجة الإشارة السالبة في العربية
+            let negative = false;
+            if (/^(سالب|ناقص|-)\s*/.test(text)) {
+                negative = true;
+                text = text.replace(/^(سالب|ناقص|-)\s*/, '').trim();
+            }
+
+            // 4. معالجة الكسور الشائعة (ونص، وربع، تلت، ثلاثة أرباع...)
+            //    ملاحظة مهمة: نستخدم (^|\s) و (?=\s|$) بدلاً من \b لأن حدود الكلمة
+            //    في JavaScript لا تعمل مع الحروف العربية (خطأ النسخة الأولى).
+            let fractionAdd = 0;
+            const fractionRules = [
+                { regex: /(^|\s)و?\s*(ثلاثه|تلاته|تلات|ثلاث)\s*(ارباع|تربع)(?=\s|$)/g, val: 0.75 },
+                { regex: /(^|\s)و?\s*(ثلاثه|تلاته|تلات)\s*ربع(?=\s|$)/g, val: 0.75 },
+                { regex: /(^|\s)و?\s*(نصف|نص)(?=\s|$)/g, val: 0.5 },
+                { regex: /(^|\s)و?\s*ربع(?=\s|$)/g, val: 0.25 },
+                { regex: /(^|\s)و?\s*(ثلث|تلت)(?=\s|$)/g, val: 0.33 }
+            ];
+            for (const rule of fractionRules) {
+                if (rule.regex.test(text)) {
+                    fractionAdd += rule.val;
+                    text = text.replace(rule.regex, ' ').trim();
+                }
+            }
+
+            // 5. تقسيم الجزء الصحيح عن العشري بكلمات: فاصلة / بوينت / علامة / point
+            const decSplit = text.split(/\s*(?:فاصله|بوينت|علامه|دوت|point)\s*/);
+            let intPartText = decSplit[0].trim();
+            let decPartText = decSplit.length > 1 ? decSplit[1].trim() : '';
+
+            // 6. قاموس الأرقام العربية (فصحى وعامية مصرية)
+            const wordValues = {
+                'صفر': 0, 'زيرو': 0,
+                'واحد': 1, 'واحده': 1, 'احد': 1,
+                'اثنان': 2, 'اثنين': 2, 'اثنا': 2, 'اتنين': 2, 'تنين': 2,
+                'ثلاثه': 3, 'ثلاث': 3, 'تلاته': 3, 'تلات': 3,
+                'اربعه': 4, 'اربع': 4,
+                'خمسه': 5, 'خمس': 5,
+                'سته': 6, 'ست': 6,
+                'سبعه': 7, 'سبع': 7,
+                'ثمانيه': 8, 'ثمان': 8, 'تمانيه': 8, 'تمن': 8,
+                'تسعه': 9, 'تسع': 9,
+                'عشره': 10, 'عشر': 10,
+                // المركبات 11-19
+                'احدعشر': 11, 'احداشر': 11, 'حداشر': 11,
+                'اثناعشر': 12, 'اتناشر': 12, 'تناشر': 12,
+                'ثلاثهعشر': 13, 'تلاتاشر': 13, 'تلتاش': 13, 'تلتاشر': 13,
+                'اربعهعشر': 14, 'اربعتاشر': 14,
+                'خمسهعشر': 15, 'خمستاشر': 15,
+                'ستهعشر': 16, 'ستاشر': 16,
+                'سبعهعشر': 17, 'سبعتاشر': 17,
+                'ثمانيهعشر': 18, 'تمنتاشر': 18,
+                'تسعهعشر': 19, 'تسعتاشر': 19,
+                // العشرات
+                'عشرون': 20, 'عشرين': 20,
+                'ثلاثون': 30, 'ثلاثين': 30, 'تلاتين': 30,
+                'اربعون': 40, 'اربعين': 40,
+                'خمسون': 50, 'خمسين': 50,
+                'ستون': 60, 'ستين': 60,
+                'سبعون': 70, 'سبعين': 70,
+                'ثمانون': 80, 'ثمانين': 80, 'تمانين': 80,
+                'تسعون': 90, 'تسعين': 90,
+                // المئات
+                'مائه': 100, 'مئه': 100, 'ميه': 100,
+                'مئتان': 200, 'مئتين': 200, 'ميتين': 200,
+                'ثلاثمائه': 300, 'تلتميه': 300, 'تلاتميه': 300,
+                'اربعمائه': 400, 'ربعميه': 400,
+                'خمسمائه': 500, 'خمسميه': 500,
+                'ستمائه': 600, 'ستميه': 600,
+                'سبعمائه': 700, 'سبعميه': 700,
+                'ثمانمائه': 800, 'تمنميه': 800,
+                'تسعمائه': 900, 'تسعميه': 900,
+                // الآلاف والملايين والمليارات
+                'الف': 1000, 'الفا': 1000,
+                'الفان': 2000, 'الفين': 2000,
+                'الاف': 1000, 'تلاف': 1000, 'تلاتالاف': 3000,
+                'مليون': 1000000, 'مليونين': 2000000, 'ملايين': 1000000,
+                'مليار': 1000000000, 'مليارات': 1000000000
+            };
+
+            // كلمات المقياس المستخدمة مع الكسور (نص مليون = نصف مليون = ضرب)
+            const scaleMap = {
+                'الف': 1000, 'الاف': 1000, 'تلاف': 1000,
+                'مليون': 1000000, 'ملايين': 1000000,
+                'مليار': 1000000000, 'مليارات': 1000000000
+            };
+
+            // دمج العبارات المركبة قبل التقسيم حتى لا تنكسر بـ "و"
+            intPartText = intPartText
+                .replace(/احد\s+عشر/g, 'احدعشر')
+                .replace(/اثنا\s+عشر/g, 'اثناعشر')
+                .replace(/اثني\s+عشر/g, 'اثناعشر')
+                .replace(/ثلاثه\s+عشر/g, 'ثلاثهعشر')
+                .replace(/اربعه\s+عشر/g, 'اربعهعشر')
+                .replace(/خمسه\s+عشر/g, 'خمسهعشر')
+                .replace(/سته\s+عشر/g, 'ستهعشر')
+                .replace(/سبعه\s+عشر/g, 'سبعهعشر')
+                .replace(/ثمانيه\s+عشر/g, 'ثمانيهعشر')
+                .replace(/تسعه\s+عشر/g, 'تسعهعشر')
+                .replace(/ثلاث\s+الاف/g, 'ثلاثه الاف')
+                .replace(/تلات\s+تلاف/g, 'تلاته الاف')
+                .replace(/تلات\s+الاف/g, 'تلاته الاف');
+
+            // إزالة حرف الواو المستخدم كعطف في الأرقام المركبة (مثلاً: خمسة وعشرون -> خمسة عشرون)
+            const tokens = intPartText
+                .split(/\s+/)
+                .map(t => t.replace(/^و(?=[ا-ي\d])/, '').trim())
+                .filter(t => t && t !== 'و');
+
+            // 6.5 كسر + كلمة مقياس = ضرب (نص مليون = 500000، ربع الف = 250، تلت مليون = 330000)
+            if (fractionAdd > 0 && tokens.length > 0 && tokens.every(t => scaleMap[t] !== undefined)) {
+                const multiplied = fractionAdd * tokens.reduce((acc, t) => acc * scaleMap[t], 1);
+                return negative ? -multiplied : Math.round(multiplied * 10000) / 10000;
+            }
+
+            let total = 0;
+            let current = 0;
+            let matched = false;
+
+            if (tokens.length === 0 && fractionAdd > 0) {
+                matched = true;
+            }
+
+            for (const tok of tokens) {
+                if (/^\d+(\.\d+)?$/.test(tok)) {
+                    current += parseFloat(tok);
+                    matched = true;
+                } else if (tok === 'الاف' || tok === 'تلاف' || tok === 'الف') {
+                    total += (current === 0 ? 1 : current) * 1000;
+                    current = 0;
+                    matched = true;
+                } else if (tok === 'ملايين' || tok === 'مليون' || tok === 'مليار' || tok === 'مليارات') {
+                    total += (current === 0 ? 1 : current) * wordValues[tok];
+                    current = 0;
+                    matched = true;
+                } else if (wordValues[tok] !== undefined) {
+                    const val = wordValues[tok];
+                    if (val === 100 && current > 0 && current < 10) {
+                        current *= 100;
+                    } else if (val >= 1000) {
+                        total += (current === 0 ? 1 : current) * val;
+                        current = 0;
+                    } else {
+                        current += val;
+                    }
+                    matched = true;
+                }
+            }
+
+            if (!matched) return null;
+
+            let result = total + current + fractionAdd;
+
+            // معالجة الجزء العشري إن وُجد بعد كلمة "فاصلة" أو "بوينت"
+            if (decPartText) {
+                const decParsed = parseSpokenNumber(decPartText);
+                if (decParsed !== null && !isNaN(decParsed)) {
+                    if (decParsed > 0 && decParsed < 1) {
+                        // الجزء العشري نطق ككسر: "خمسة فاصلة نص" = 5.5
+                        result = Math.trunc(result) + decParsed;
+                    } else {
+                        const decStr = String(decParsed).replace('.', '');
+                        result = parseFloat(`${Math.trunc(result)}.${decStr}`);
+                    }
+                }
+            }
+
+            return negative ? -result : Math.round(result * 10000) / 10000;
+        }
+
+        /* =====================================================================
+           3. إدارة التخزين المحلي (localStorage) والتراجع (Undo)
+        ===================================================================== */
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    fileName: state.fileName,
+                    headers: state.headers,
+                    rows: state.rows,
+                    activeRow: state.activeRow,
+                    activeCol: state.activeCol,
+                    autoAdvance: state.autoAdvance,
+                    autoConfirm: state.autoConfirm
+                }));
+                const statusEl = document.getElementById('save-status');
+                statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> محفوظ محلياً (${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })})`;
+            } catch (e) {
+                console.warn('فشل الحفظ في localStorage:', e);
+            }
+        }
+
+        function loadFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const data = JSON.parse(raw);
+                    if (data.headers && data.headers.length && data.rows) {
+                        state = { ...state, ...data };
+                        return true;
+                    }
+                }
+            } catch (e) {
+                console.warn('خطأ في قراءة البيانات المحفوظة:', e);
+            }
+            return false;
+        }
+
+        function pushUndo() {
+            undoStack.push({
+                rows: JSON.parse(JSON.stringify(state.rows)),
+                activeRow: state.activeRow,
+                activeCol: state.activeCol
+            });
+            if (undoStack.length > 50) undoStack.shift();
+            document.getElementById('btn-undo').disabled = false;
+        }
+
+        function performUndo() {
+            if (undoStack.length === 0) return;
+            const prev = undoStack.pop();
+            state.rows = prev.rows;
+            state.activeRow = prev.activeRow;
+            state.activeCol = prev.activeCol;
+            document.getElementById('btn-undo').disabled = undoStack.length === 0;
+            renderTable();
+            saveToStorage();
+            showToast('تم التراجع عن آخر تعديل', '↩️');
+        }
+
+        /* =====================================================================
+           4. رسم الجدول وتحديث الخلية النشطة
+        ===================================================================== */
+        function renderTable() {
+            const thead = document.getElementById('table-head');
+            const tbody = document.getElementById('table-body');
+            const emptyState = document.getElementById('empty-state');
+            const exportBtn = document.getElementById('btn-export');
+
+            document.getElementById('file-name-badge').textContent = state.fileName || 'بدون ملف';
+
+            if (!state.headers.length || !state.rows.length) {
+                thead.innerHTML = '';
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                exportBtn.disabled = true;
+                document.getElementById('table-stats').textContent = '0 صفوف • 0 أعمدة';
+                updateActiveCellPanel();
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            exportBtn.disabled = false;
+            document.getElementById('table-stats').textContent = `${state.rows.length} صفوف • ${state.headers.length} أعمدة`;
+
+            // رأس الجدول
+            let headHtml = '<tr>';
+            headHtml += '<th class="px-3 py-3 text-center text-xs text-slate-400 w-10 border-l border-slate-200">#</th>';
+            state.headers.forEach((h, cIdx) => {
+                const isActiveCol = cIdx === state.activeCol;
+                headHtml += `<th class="px-4 py-3 text-right whitespace-nowrap border-l border-slate-200 ${isActiveCol ? 'bg-blue-50 text-blue-700' : ''}">${escapeHtml(h)}</th>`;
+            });
+            headHtml += '</tr>';
+            thead.innerHTML = headHtml;
+
+            // جسم الجدول
+            let bodyHtml = '';
+            state.rows.forEach((row, rIdx) => {
+                bodyHtml += `<tr class="hover:bg-slate-50/80 transition-colors">`;
+                bodyHtml += `<td class="px-3 py-2.5 text-center text-xs font-mono text-slate-400 border-l border-slate-200 bg-slate-50/50">${rIdx + 1}</td>`;
+
+                state.headers.forEach((_, cIdx) => {
+                    const val = row[cIdx] !== undefined && row[cIdx] !== null ? row[cIdx] : '';
+                    const isFirstCol = cIdx === 0;
+                    const isActive = rIdx === state.activeRow && cIdx === state.activeCol;
+
+                    if (isFirstCol) {
+                        bodyHtml += `<td class="px-4 py-2.5 font-semibold text-slate-800 border-l border-slate-200 bg-slate-50/30 whitespace-nowrap">${escapeHtml(String(val))}</td>`;
+                    } else {
+                        bodyHtml += `
+                            <td onclick="selectCell(${rIdx}, ${cIdx})"
+                                data-row="${rIdx}" data-col="${cIdx}"
+                                class="p-0 border-l border-slate-200 cursor-pointer transition-all ${isActive ? 'active-cell' : ''}">
+                                <input type="text" inputmode="decimal"
+                                    value="${escapeHtml(String(val))}"
+                                    onfocus="selectCell(${rIdx}, ${cIdx}, false)"
+                                    onchange="handleManualEdit(${rIdx}, ${cIdx}, this.value, this)"
+                                    class="w-full h-full px-4 py-2.5 bg-transparent text-center font-mono font-bold text-slate-900 focus:outline-none">
+                            </td>`;
+                    }
+                });
+                bodyHtml += '</tr>';
+            });
+            tbody.innerHTML = bodyHtml;
+            updateActiveCellPanel();
+        }
+
+        function selectCell(r, c, scroll = true) {
+            if (c < 1 || r < 0 || r >= state.rows.length || c >= state.headers.length) return;
+            state.activeRow = r;
+            state.activeCol = c;
+            document.querySelectorAll('.active-cell').forEach(el => el.classList.remove('active-cell'));
+            const targetTd = document.querySelector(`td[data-row="${r}"][data-col="${c}"]`);
+            if (targetTd) {
+                targetTd.classList.add('active-cell');
+                if (scroll) targetTd.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            updateActiveCellPanel();
+            saveToStorage();
+        }
+
+        function updateActiveCellPanel() {
+            const labelEl = document.getElementById('active-cell-label');
+            const coordsEl = document.getElementById('active-cell-coords');
+            if (!state.rows.length || state.activeCol < 1) {
+                labelEl.textContent = '— اختر خلية من الجدول —';
+                coordsEl.textContent = '-';
+                return;
+            }
+            const rowName = state.rows[state.activeRow]?.[0] || `صف ${state.activeRow + 1}`;
+            const colName = state.headers[state.activeCol] || `عمود ${state.activeCol + 1}`;
+            labelEl.textContent = `${rowName} ← ${colName}`;
+            coordsEl.textContent = `صف ${state.activeRow + 1} : ع ${state.activeCol}`;
+        }
+
+        function handleManualEdit(r, c, value, el) {
+            const normalized = normalizeDigitsAndArabic(value).replace(',', '.');
+            const newVal = normalized === '' ? '' : (isNaN(Number(normalized)) ? value : Number(normalized));
+            if (String(newVal) === String(state.rows[r][c] ?? '')) return; // لا تغيير فعلي
+            pushUndo();
+            state.rows[r][c] = newVal;
+            // تحديث القيمة المعروضة لتطابق القيمة المطبّعة (مثلاً: ٢٥ تصبح 25)
+            if (el) el.value = newVal === '' ? '' : String(newVal);
+            saveToStorage();
+        }
+
+        /* =====================================================================
+           5. تأكيد الرقم الصوتي والانتقال التلقائي
+        ===================================================================== */
+        function confirmParsedValue() {
+            const inputEl = document.getElementById('spoken-input');
+            const raw = inputEl.value.trim();
+            if (!raw) return false;
+
+            const parsed = parseSpokenNumber(raw);
+            if (parsed === null || isNaN(parsed)) {
+                showToast('لم يتم التعرف على رقم صالح', '⚠️');
+                return false;
+            }
+            if (!state.rows.length || state.activeCol < 1) {
+                showToast('اختر خلية رقمية من الجدول أولاً', '⚠️');
+                return false;
+            }
+
+            pushUndo();
+            state.rows[state.activeRow][state.activeCol] = parsed;
+
+            // الانتقال للصف التالي في نفس العمود
+            let atEnd = false;
+            if (state.autoAdvance) {
+                if (state.activeRow + 1 < state.rows.length) {
+                    state.activeRow += 1;
+                } else {
+                    atEnd = true;
+                }
+            }
+
+            inputEl.value = '';
+            updateParsedPreview();
+            renderTable();
+            saveToStorage();
+            // رسالة واحدة واضحة (بدلاً من رسالتين متلاحقتين تحذف إحداهما الأخرى)
+            showToast(atEnd ? `وصلت لنهاية العمود — تم إدخال ${parsed}` : `تم إدخال ${parsed}`, atEnd ? '🏁' : '✅');
+            return true;
+        }
+
+        function updateParsedPreview() {
+            const raw = document.getElementById('spoken-input').value;
+            const previewEl = document.getElementById('parsed-number');
+            const feedbackEl = document.getElementById('parse-feedback');
+
+            if (!raw.trim()) {
+                previewEl.textContent = '—';
+                previewEl.className = 'text-4xl font-extrabold font-mono tracking-wider text-slate-500 min-h-[44px] flex items-center justify-center';
+                feedbackEl.textContent = '';
+                return;
+            }
+
+            const parsed = parseSpokenNumber(raw);
+            if (parsed !== null && !isNaN(parsed)) {
+                previewEl.textContent = parsed;
+                previewEl.className = 'text-4xl font-extrabold font-mono tracking-wider text-emerald-400 min-h-[44px] flex items-center justify-center';
+                feedbackEl.textContent = 'اضغط «تأكيد وإدخال» لاعتماد الرقم';
+            } else {
+                previewEl.textContent = '؟';
+                previewEl.className = 'text-4xl font-extrabold font-mono tracking-wider text-amber-400 min-h-[44px] flex items-center justify-center';
+                feedbackEl.textContent = 'رقم غير واضح — حاول مرة أخرى';
+            }
+        }
+
+        /* =====================================================================
+           6. التعرف على الكلام (Web Speech API)
+              - استماع مستمر مع إعادة تشغيل تلقائية عند التوقف المفاجئ
+              - كشف السياق غير الآمن (سبب تعطل الميكروفون على الهاتف)
+              - رسائل خطأ واضحة لكل حالة
+        ===================================================================== */
+        function initSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+            if (!SpeechRecognition) {
+                showAlert('متصفحك لا يدعم ميزة التعرف على الصوت (Web Speech API) — فايرفوكس مثلاً لا يدعمها. استخدم Google Chrome أو Microsoft Edge. لا يزال بإمكانك استخدام المحلل المحلي بالكتابة المباشرة في المربع النصي — يعمل بدون إنترنت.', 'warning');
+                return;
+            }
+            if (!window.isSecureContext) {
+                showAlert('⚠️ الميكروفون معطّل: الصفحة تعمل في سياق غير آمن. فتح الملف من التخزين الداخلي أو من معاينة تطبيق (واتساب/تيليجرام) أو عبر رابط http يمنع المتصفح من استخدام الميكروفون نهائياً. الحل: استضف الملف عبر HTTPS (GitHub Pages أو Netlify مثلاً، مجاناً) وافتحه في Chrome على الهاتف. الكتابة اليدوية وتحويل الأرقام تعمل الآن بدون إنترنت.', 'error');
+            } else if (isIOS) {
+                showAlert('ملاحظة لمستخدمي الآيفون: دعم التعرف على الصوت في iOS محدود وغير مستقر وقد يتوقف بدون استجابة (قيد معروف في Safari). إن تعذّر الصوت استخدم الإدخال اليدوي — كل وظائف تحويل الأرقام تعمل محلياً بدون إنترنت.', 'warning');
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.lang = 'ar-EG';
+            recognition.interimResults = true;
+            recognition.continuous = true; // يبقى الاستماع مفتوحاً حتى يضغط المستخدم إيقاف
+
+            recognition.onstart = () => {
+                restartCount = 0;
+                updateMicUI(true);
+            };
+
+            recognition.onresult = (event) => {
+                let interimText = '';
+                let finalText = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const res = event.results[i];
+                    if (res.isFinal) finalText += res[0].transcript;
+                    else interimText += res[0].transcript;
+                }
+                const transcript = (finalText || interimText).trim();
+                document.getElementById('spoken-input').value = transcript;
+                updateParsedPreview();
+
+                if (finalText.trim()) {
+                    if (state.autoConfirm) {
+                        document.getElementById('mic-status').textContent = 'تم التعرف — جارٍ الإدخال...';
+                        confirmParsedValue();
+                    } else {
+                        document.getElementById('mic-status').textContent = 'تم التعرف — راجع الرقم ثم اضغط تأكيد';
+                    }
+                } else {
+                    document.getElementById('mic-status').textContent = 'أستمع الآن... انطق الرقم';
+                }
+            };
+
+            recognition.onerror = (event) => {
+                const err = event.error;
+                // أخطاء مؤقتة: إعادة التشغيل التلقائي (onend) تتكفل بالاستمرار
+                if (err === 'no-speech' || err === 'aborted') return;
+
+                micActive = false;
+                clearTimeout(restartTimer);
+                updateMicUI(false);
+
+                if (err === 'not-allowed' || err === 'service-not-allowed') {
+                    if (!window.isSecureContext) {
+                        showAlert('الميكروفون محجوب لأن الصفحة ليست عبر HTTPS — انقلها لاستضافة آمنة (GitHub Pages مثلاً) ليعمل الصوت. الإدخال اليدوي يعمل الآن بدون إنترنت.', 'error');
+                    } else {
+                        showAlert('تم رفض صلاحية الميكروفون. اسمح بالوصول له من أيقونة القفل بجانب شريط العنوان (أو من إعدادات الموقع) ثم أعد المحاولة.', 'error');
+                    }
+                } else if (err === 'network') {
+                    showAlert('لا يوجد اتصال بالإنترنت: خدمة التعرف على الصوت في المتصفح تحتاج إنترنت. يمكنك كتابة الرقم نصياً في المربع — التحويل يعمل محلياً 100%.', 'warning');
+                } else if (err === 'audio-capture') {
+                    showAlert('لم يتم العثور على ميكروفون في الجهاز — تأكد من توصيل ميكروفون.', 'error');
+                } else {
+                    showToast('خطأ في الميكروفون: ' + err, '⚠️');
+                }
+            };
+
+            recognition.onend = () => {
+                if (micActive && restartCount < 5) {
+                    // إعادة تشغيل تلقائية: الاستماع مستمر حتى يضغط المستخدم إيقاف
+                    restartCount++;
+                    restartTimer = setTimeout(() => {
+                        if (!micActive) return;
+                        try { recognition.start(); } catch (e) { /* ستتم إعادة المحاولة تلقائياً */ }
+                    }, 250);
+                } else if (micActive) {
+                    micActive = false;
+                    updateMicUI(false);
+                    showToast('توقف الاستماع تلقائياً — اضغط الزر لإعادة المحاولة', '🎧');
+                }
+            };
+        }
+
+        function toggleMic() {
+            if (!recognition) {
+                showAlert('ميزة الصوت غير متاحة في هذا المتصفح — استخدم المربع النصي للإدخال اليدوي (يعمل بدون إنترنت).', 'warning');
+                return;
+            }
+            if (micActive) {
+                stopListening();
+            } else {
+                startListening();
+            }
+        }
+
+        function startListening() {
+            micActive = true;
+            restartCount = 0;
+            clearTimeout(restartTimer);
+            updateMicUI(true); // إظهار حالة الاستماع فوراً حتى قبل رد المتصفح
+            try {
+                recognition.start();
+            } catch (e) {
+                // InvalidStateError: جلسة سابقة لم تُغلق بعد
+                micActive = false;
+                updateMicUI(false);
+                showToast('الميكروفون يستعد — انتظر ثانية وأعد المحاولة', '⏳');
+            }
+        }
+
+        function stopListening() {
+            micActive = false;
+            clearTimeout(restartTimer);
+            updateMicUI(false);
+            try { recognition.stop(); } catch (e) { /* لا شيء */ }
+        }
+
+        function updateMicUI(listening) {
+            const btnMic = document.getElementById('btn-mic');
+            const micStatus = document.getElementById('mic-status');
+            btnMic.classList.toggle('mic-active', listening);
+            btnMic.setAttribute('aria-pressed', String(listening));
+            if (listening) {
+                micStatus.textContent = 'أستمع الآن... انطق الرقم (اضغط الزر للإيقاف)';
+                micStatus.classList.add('text-rose-600');
+            } else {
+                const hasText = document.getElementById('spoken-input').value.trim().length > 0;
+                micStatus.textContent = hasText
+                    ? 'تم إيقاف الاستماع — راجع الرقم ثم اضغط تأكيد'
+                    : 'اضغط للبدء — سيبقى الاستماع مفتوحاً حتى تضغطه مجدداً';
+                micStatus.classList.remove('text-rose-600');
+            }
+        }
+
+        /* =====================================================================
+           7. قراءة وتصدير ملفات Excel (SheetJS)
+        ===================================================================== */
+        function loadSampleData() {
+            pushUndo();
+            state.fileName = 'نموذج_تجريبي.xlsx';
+            state.headers = ['الاسم / البيان', 'القيمة 1', 'القيمة 2', 'القيمة 3'];
+            state.rows = [
+                ['أحمد محمد', '', '', ''],
+                ['محمود علي', '', '', ''],
+                ['سارة حسن', '', '', ''],
+                ['خالد إبراهيم', '', '', ''],
+                ['منى عبد الله', '', '', ''],
+                ['عمر يوسف', '', '', ''],
+                ['فاطمة الزهراء', '', '', '']
+            ];
+            state.activeRow = 0;
+            state.activeCol = 1;
+            renderTable();
+            saveToStorage();
+            showToast('تم تحميل النموذج التجريبي', '📊');
+        }
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const aoa = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+                    if (!aoa.length) {
+                        showAlert('الملف فارغ!', 'warning');
+                        return;
+                    }
+
+                    pushUndo();
+                    state.fileName = file.name;
+                    state.headers = aoa[0].map((h, i) => h ? String(h) : `عمود ${i + 1}`);
+                    state.rows = aoa.slice(1).filter(row => row.some(cell => cell !== ''));
+                    // التأكد من أن كل صف يطابق عدد الأعمدة
+                    state.rows = state.rows.map(row => {
+                        const r = [...row];
+                        while (r.length < state.headers.length) r.push('');
+                        return r.slice(0, state.headers.length);
+                    });
+
+                    state.activeRow = 0;
+                    state.activeCol = state.headers.length > 1 ? 1 : 0;
+                    renderTable();
+                    saveToStorage();
+                    showToast(`تم تحميل ${state.rows.length} صفاً بنجاح`, '✅');
+                } catch (err) {
+                    showAlert('حدث خطأ أثناء قراءة ملف Excel: تأكد من سلامة الملف.', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            e.target.value = '';
+        }
+
+        function exportToExcel() {
+            if (!state.headers.length) return;
+            const aoa = [state.headers, ...state.rows];
+            const ws = XLSX.utils.aoa_to_sheet(aoa);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'البيانات');
+            const outName = state.fileName.replace(/\.(xlsx|xls|csv)$/i, '') + '_مُحدّث.xlsx';
+            XLSX.writeFile(wb, outName);
+            showToast('تم تصدير ملف Excel بنجاح', '📥');
+        }
+
+        /* =====================================================================
+           8. أدوات مساعدة واختصارات لوحة المفاتيح
+        ===================================================================== */
+        function showToast(msg, icon = 'ℹ️') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            document.getElementById('toast-icon').textContent = icon;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(toastTimer); // منع تداخل المؤقتات بين إشعارين متلاحقين
+            toastTimer = setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 2800);
+        }
+
+        function showAlert(msg, type = 'warning') {
+            const banner = document.getElementById('alert-banner');
+            const content = document.getElementById('alert-content');
+            document.getElementById('alert-text').textContent = msg;
+            banner.classList.remove('hidden');
+            content.className = 'flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-medium border ' +
+                (type === 'error'
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200');
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        // مزامنة حالة الخيارات مع الواجهة
+        function syncSettingsUI() {
+            document.getElementById('auto-advance').checked = state.autoAdvance;
+            document.getElementById('auto-confirm').checked = state.autoConfirm;
+        }
+
+        // ربط الأحداث
+        document.getElementById('excel-input').addEventListener('change', handleFileUpload);
+        document.getElementById('btn-sample').addEventListener('click', loadSampleData);
+        document.getElementById('btn-export').addEventListener('click', exportToExcel);
+        document.getElementById('btn-mic').addEventListener('click', toggleMic);
+        document.getElementById('btn-confirm').addEventListener('click', confirmParsedValue);
+        document.getElementById('btn-cancel').addEventListener('click', () => {
+            document.getElementById('spoken-input').value = '';
+            updateParsedPreview();
+        });
+        document.getElementById('btn-undo').addEventListener('click', performUndo);
+        document.getElementById('auto-advance').addEventListener('change', (e) => {
+            state.autoAdvance = e.target.checked;
+            saveToStorage();
+        });
+        document.getElementById('auto-confirm').addEventListener('change', (e) => {
+            state.autoConfirm = e.target.checked;
+            saveToStorage();
+        });
+        document.getElementById('spoken-input').addEventListener('input', updateParsedPreview);
+        document.getElementById('spoken-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmParsedValue();
+            }
+        });
+        document.getElementById('btn-clear-storage').addEventListener('click', () => {
+            localStorage.removeItem(STORAGE_KEY);
+            undoStack = [];
+            state.headers = [];
+            state.rows = [];
+            state.fileName = 'لم يتم تحميل ملف';
+            document.getElementById('btn-undo').disabled = true;
+            renderTable();
+            showToast('تم مسح البيانات المحفوظة محلياً', '🗑️');
+        });
+
+        // اختصارات لوحة المفاتيح العامة
+        document.addEventListener('keydown', (e) => {
+            const tag = document.activeElement.tagName.toLowerCase();
+            const isInput = tag === 'input' || tag === 'textarea';
+
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !isInput) {
+                e.preventDefault();
+                performUndo();
+                return;
+            }
+            if (e.code === 'Space' && !isInput) {
+                e.preventDefault();
+                toggleMic();
+                return;
+            }
+            if (e.key === 'Enter' && !isInput) {
+                e.preventDefault();
+                confirmParsedValue();
+                return;
+            }
+            // التنقل بالأسهم
+            if (!isInput && state.rows.length) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); selectCell(state.activeRow + 1, state.activeCol); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); selectCell(state.activeRow - 1, state.activeCol); }
+                else if (e.key === 'ArrowLeft') { e.preventDefault(); selectCell(state.activeRow, state.activeCol + 1); }
+                else if (e.key === 'ArrowRight') { e.preventDefault(); selectCell(state.activeRow, state.activeCol - 1); }
+            }
+        });
+
+        // التشغيل الأولي
+        window.addEventListener('DOMContentLoaded', () => {
+            initSpeechRecognition();
+            if (!loadFromStorage()) {
+                loadSampleData();
+            } else {
+                renderTable();
+            }
+            syncSettingsUI();
+        });
+    </script>
+</body>
+</html>
